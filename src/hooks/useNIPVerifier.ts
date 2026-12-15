@@ -46,7 +46,7 @@ export interface VerificationReport {
   failed: number;
   /** Number of advertised NIPs without a safe automated test */
   untested: number;
-  /** Overall relay health score 0-100 based on verification */
+  /** Automated protocol-probe pass ratio (untested NIPs excluded), not an overall relay health score */
   verifyScore: number;
   /** Whether the connection itself succeeded */
   connectionOk: boolean;
@@ -112,7 +112,8 @@ const NIP_TESTS: NIPTest[] = [
       const subId = `verify_${randomHex(8)}`;
       ws.send(JSON.stringify(['REQ', subId, { kinds: [1], limit: 1 }]));
       const result = await waitForMessage(ws, (d) =>
-        d[0] === 'EOSE' && d[1] === subId,
+        (d[0] === 'EOSE' && d[1] === subId) ||
+        (d[0] === 'EVENT' && d[1] === subId),
       3000);
       // Close sub
       ws.send(JSON.stringify(['CLOSE', subId]));
@@ -170,7 +171,7 @@ const NIP_TESTS: NIPTest[] = [
   {
     nip: 50,
     name: 'Full-Text Search',
-    method: 'Send REQ with search filter, expect no error',
+    method: 'Send REQ with search filter and require a matching result',
     test: async (ws) => {
       const subId = `search_${randomHex(8)}`;
       ws.send(JSON.stringify(['REQ', subId, { kinds: [1], search: 'nostr', limit: 1 }]));
@@ -225,8 +226,7 @@ const NIP_TESTS: NIPTest[] = [
       const subId = `eose67_${randomHex(8)}`;
       ws.send(JSON.stringify(['REQ', subId, { kinds: [1], limit: 1 }]));
       const result = await waitForMessage(ws, (d) =>
-        (d[0] === 'EOSE' && d[1] === subId) ||
-        (d[0] === 'EVENT' && d[1] === subId),
+        d[0] === 'EOSE' && d[1] === subId,
       3000);
       ws.send(JSON.stringify(['CLOSE', subId]));
 
