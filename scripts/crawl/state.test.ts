@@ -35,7 +35,7 @@ describe('buildRelayCapabilityFeed', () => {
     const feed = buildRelayCapabilityFeed(1_800_000_000, [{
       url: 'wss://relay.example',
       nips: [50, 1, 50],
-      nip11: { supported_nips: [1, 50] },
+      nip11: { supported_nips: [1, 50], uncaged_index: { sip01: true } },
       software: 'example-relay',
       version: '1.2.3',
       network: 'clearnet',
@@ -52,6 +52,7 @@ describe('buildRelayCapabilityFeed', () => {
     expect(feed.relayCount).toBe(1);
     expect(feed.relays[0].advertisedNips).toEqual([1, 50]);
     expect(feed.relays[0].nip11AdvertisedNips).toEqual([1, 50]);
+    expect(feed.relays[0].sip01Advertised).toBe(true);
     expect(feed.relays[0].evidence.nip66MonitorCount).toBe(3);
     expect(feed.relays[0].measurements.uptime30dSampleRatio).toBe(0.875);
     expect(feed.semantics.advertisedNips).toContain('not a functional conformance result');
