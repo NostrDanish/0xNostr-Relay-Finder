@@ -61,19 +61,13 @@ Relays self-report their NIP support, but do they actually work? 0xNostrRelays o
 
 | NIP | Test |
 |-----|------|
-| NIP-01 | Send REQ, expect EVENT or EOSE |
-| NIP-13 | Send event with nonce tag, check PoW validation |
-| NIP-15 | Send REQ, expect EOSE marker |
-| NIP-20 | Send EVENT, expect OK response |
-| NIP-42 | Check if relay sends AUTH challenge |
-| NIP-43 | Send join request, check membership handling |
-| NIP-45 | Send COUNT, expect count response |
-| NIP-50 | Send search query, expect no error |
-| NIP-67 | Check EOSE for `finish`/`more` completeness hints |
-| NIP-77 | Send NEG-OPEN, check negentropy support |
-| NIP-86 | Probe management API (HTTP, auth-gated) |
+| NIP-01 | Send REQ; require EVENT or EOSE for the same subscription |
+| NIP-45 | Send COUNT; require a valid non-negative integer count |
+| NIP-50 | Search for “nostr”; require a returned text event whose content matches |
+| NIP-67 | Require EOSE with the optional third-element hints array |
+| NIP-77 | Send NEG-OPEN and require a NEG-MSG response |
 
-Results: **Verified** (tested and works), **Failed** (claimed but doesn't deliver), **No test** (cannot auto-test).
+Other advertised NIPs are explicitly reported as **No test** until a safe, discriminating probe exists. In particular, the verifier does not infer NIP-42 from a passive AUTH challenge, NIP-13 from rejection of an invalid signature, NIP-43 from a fake join request, NIP-86 from a WebSocket test, or EOSE semantics from NIP-15. NIP-20 command results were moved into NIP-01.
 
 ### Health Score Algorithm (Transparent)
 Every relay gets a public, auditable health score out of 100:

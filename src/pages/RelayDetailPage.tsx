@@ -115,6 +115,8 @@ function HealthScoreCard({ relay }: { relay: LiveRelayRecord }) {
 function NIPVerificationPanel({ relay }: { relay: LiveRelayRecord }) {
   const { report, running, verify, reset } = useNIPVerifier();
   const nips = relay.liveNip11?.supported_nips ?? relay.nip11?.supported_nips ?? [];
+  const testableCount = nips.filter((nip) => TESTABLE_NIPS.includes(nip)).length;
+  const untestableCount = nips.length - testableCount;
 
   const statusIcon = (status: NIPVerifyStatus) => {
     switch (status) {
@@ -158,15 +160,16 @@ function NIPVerificationPanel({ relay }: { relay: LiveRelayRecord }) {
           NIP Verification
           {report && (
             <Badge variant="secondary" className="text-xs ml-auto">
-              {report.verified} verified / {report.failed} failed
+              {report.verified} passed / {report.failed} failed / {report.untested} untested
             </Badge>
           )}
         </CardTitle>
       </CardHeader>
       <CardContent>
         <p className="text-xs text-muted-foreground mb-4">
-          Test whether this relay's claimed NIP support actually works. We open a live WebSocket
-          and send targeted test messages for each testable NIP.
+          Run a small set of non-destructive protocol probes over a live WebSocket. A pass applies
+          only to that specific behavior; NIPs without a safe, discriminating test are marked
+          “No test” rather than being treated as verified. This is not an overall trust score.
         </p>
 
         <div className="flex items-center gap-3 mb-4">
@@ -177,9 +180,9 @@ function NIPVerificationPanel({ relay }: { relay: LiveRelayRecord }) {
             className="gap-2"
           >
             {running ? (
-              <><Loader2 className="w-4 h-4 animate-spin" /> Testing {nips.length} NIPs...</>
+              <><Loader2 className="w-4 h-4 animate-spin" /> Running {testableCount} probes...</>
             ) : (
-              <><FlaskConical className="w-4 h-4" /> Verify NIP Support</>
+              <><FlaskConical className="w-4 h-4" /> Run Protocol Probes</>
             )}
           </Button>
 
@@ -195,7 +198,10 @@ function NIPVerificationPanel({ relay }: { relay: LiveRelayRecord }) {
 
           {report && (
             <div className="ml-auto text-xs text-muted-foreground">
-              Score: <span className="font-bold">{report.verifyScore}%</span>
+              {report.verified + report.failed > 0
+                ? <>Probe pass ratio: <span className="font-bold">{report.verifyScore}%</span></>
+                : 'No testable protocol probes'}
+
             </div>
           )}
         </div>
