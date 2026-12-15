@@ -8,8 +8,8 @@
     "build": "vite build -l error && cp dist/index.html dist/404.html && echo 'Project built successfully!'",
     "test": "tsc --noEmit && npm run lint && eslint scripts/crawl --max-warnings=0 && vitest run --reporter=dot --silent && npm run build && echo 'All tests passed!'",
     "crawl": "tsx scripts/crawl/index.ts",
-    "lint": "eslint . --rule '@typescript-eslint/no-unused-vars: warn'",
-    "lint:strict": "eslint ."
+    "lint": "eslint .",
+    "lint:strict": "eslint . --max-warnings=0"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.6",
