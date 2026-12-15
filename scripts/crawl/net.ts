@@ -130,6 +130,9 @@ export function trimNip11(raw: Record<string, unknown>): SnapshotNip11 {
     software: str(raw.software),
     version: str(raw.version),
     supported_nips: nips,
+    uncaged_index: raw.uncaged_index && typeof raw.uncaged_index === 'object'
+      ? { sip01: (raw.uncaged_index as Record<string, unknown>).sip01 === true }
+      : undefined,
     limitation: limitation
       ? {
           auth_required: limitation.auth_required === true ? true : undefined,
