@@ -531,7 +531,7 @@ async function main(): Promise<void> {
   await mkdir(path.dirname(PUBLIC_FEED), { recursive: true });
   await writeFile(
     PUBLIC_FEED,
-    `${JSON.stringify(buildRelayCapabilityFeed(nowS, bundle.relays), null, 2)}\\n`,
+    `${JSON.stringify(buildRelayCapabilityFeed(nowS, bundle.relays), null, 2)}\n`,
   );
   console.log('wrote snapshot files and public/relay-capabilities.json');
 
