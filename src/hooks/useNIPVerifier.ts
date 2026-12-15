@@ -5,15 +5,16 @@
  * Opens a WebSocket, sends targeted test messages, and records
  * whether the relay responds correctly.
  *
- * Verified NIPs:
- * - NIP-01 (basic protocol): REQ + receive EOSE
- * - NIP-09 (deletion): send kind:5 and check OK
- * - NIP-11 (relay info): HTTP fetch with Accept header
- * - NIP-15 (EOSE): send REQ, check for EOSE marker
- * - NIP-20 (command results): send EVENT, check OK response
- * - NIP-42 (auth): check if relay sends AUTH challenge
- * - NIP-45 (count): send COUNT request, check count response
- * - NIP-50 (search): send REQ with search filter, check no error
+ * Tested protocol behaviors:
+ * - NIP-01: basic REQ and EOSE/event response
+ * - NIP-45: COUNT response with a required numeric count
+ * - NIP-50: search REQ returning a result whose content matches the query
+ * - NIP-67: EOSE third-element completeness-hint array
+ * - NIP-77: NEG-OPEN response
+ *
+ * Other advertised NIPs remain untested until a safe, discriminating test exists.
+ * Auth, PoW, marketplace, NIP-86 management and membership behavior must not
+ * be inferred from a generic AUTH/OK/EOSE response.
  */
 
 import { useState, useCallback } from 'react';
@@ -39,11 +40,11 @@ export interface VerificationReport {
   startedAt: number;
   completedAt?: number;
   results: NIPTestResult[];
-  /** Number of claimed NIPs that actually work */
+  /** Number of protocol behavior checks that passed their discriminating test */
   verified: number;
-  /** Number of claimed NIPs that failed verification */
+  /** Number of tested protocol behavior checks that failed */
   failed: number;
-  /** Number that couldn't be tested */
+  /** Number of advertised NIPs without a safe automated test */
   untested: number;
   /** Overall relay health score 0-100 based on verification */
   verifyScore: number;
@@ -54,18 +55,12 @@ export interface VerificationReport {
 
 // ─── NIP Test Definitions ─────────────────────────────────────────────────────
 
-/** Shared per-connection context passed to every test. */
-interface NIPTestContext {
-  /** Set true as soon as an AUTH challenge arrives — listener attached at connection setup so it can't be missed. */
-  authSeen: { received: boolean };
-}
-
 interface NIPTest {
   nip: number;
   name: string;
   method: string;
   /** Execute the test on an open WebSocket. Returns pass/fail with detail. */
-  test: (ws: WebSocket, ctx?: NIPTestContext) => Promise<{ passed: boolean; detail: string; latencyMs: number }>;
+  test: (ws: WebSocket) => Promise<{ passed: boolean; detail: string; latencyMs: number }>;
 }
 
 /** Generate a random hex string (for subscription IDs) */
@@ -117,32 +112,13 @@ const NIP_TESTS: NIPTest[] = [
       const subId = `verify_${randomHex(8)}`;
       ws.send(JSON.stringify(['REQ', subId, { kinds: [1], limit: 1 }]));
       const result = await waitForMessage(ws, (d) =>
-        (d[0] === 'EOSE' && d[1] === subId) ||
-        (d[0] === 'EVENT' && d[1] === subId),
+        d[0] === 'EOSE' && d[1] === subId,
       3000);
       // Close sub
       ws.send(JSON.stringify(['CLOSE', subId]));
       return {
         passed: result.matched,
         detail: result.matched ? 'Relay responds to REQ with events or EOSE' : 'No response to basic REQ',
-        latencyMs: result.latencyMs,
-      };
-    },
-  },
-  {
-    nip: 15,
-    name: 'End of Stored Events',
-    method: 'Send REQ, expect EOSE marker',
-    test: async (ws) => {
-      const subId = `eose_${randomHex(8)}`;
-      ws.send(JSON.stringify(['REQ', subId, { kinds: [0], limit: 0 }]));
-      const result = await waitForMessage(ws, (d) =>
-        d[0] === 'EOSE' && d[1] === subId,
-      3000);
-      ws.send(JSON.stringify(['CLOSE', subId]));
-      return {
-        passed: result.matched,
-        detail: result.matched ? 'Relay sends EOSE after stored events' : 'No EOSE received',
         latencyMs: result.latencyMs,
       };
     },
@@ -160,10 +136,27 @@ const NIP_TESTS: NIPTest[] = [
       ws.send(JSON.stringify(['CLOSE', subId]));
       if (result.matched && result.data) {
         const countObj = result.data[2] as Record<string, unknown>;
-        const count = typeof countObj?.count === 'number' ? countObj.count : undefined;
+        const count = typeof countObj?.count === 'number' &&
+          Number.isSafeInteger(countObj.count) && countObj.count >= 0
+          ? countObj.count
+          : undefined;
+        if (count === undefined) {
+          return {
+            passed: false,
+            detail: 'COUNT frame was malformed: required non-negative integer count is missing',
+            latencyMs: result.latencyMs,
+          };
+        }
+        if (countObj.approximate !== undefined && typeof countObj.approximate !== 'boolean') {
+          return {
+            passed: false,
+            detail: 'COUNT frame was malformed: approximate must be boolean when present',
+            latencyMs: result.latencyMs,
+          };
+        }
         return {
           passed: true,
-          detail: count !== undefined ? `COUNT returned ${count}` : 'COUNT response received',
+          detail: `COUNT returned ${count}${countObj.approximate === true ? ' (approximate)' : ''}`,
           latencyMs: result.latencyMs,
         };
       }
@@ -181,99 +174,45 @@ const NIP_TESTS: NIPTest[] = [
     test: async (ws) => {
       const subId = `search_${randomHex(8)}`;
       ws.send(JSON.stringify(['REQ', subId, { kinds: [1], search: 'nostr', limit: 1 }]));
-      // Wait for either a NOTICE (error) or EVENT/EOSE (success)
+      // A response terminator alone does not prove that the relay applied
+      // the search filter. Require an actual result whose content matches.
       const result = await waitForMessage(ws, (d) =>
-        (d[0] === 'EOSE' && d[1] === subId) ||
         (d[0] === 'EVENT' && d[1] === subId) ||
+        (d[0] === 'EOSE' && d[1] === subId) ||
         (d[0] === 'NOTICE') ||
         (d[0] === 'CLOSED' && d[1] === subId),
       4000);
       ws.send(JSON.stringify(['CLOSE', subId]));
 
-      if (!result.matched) {
+      if (!result.matched || !result.data) {
         return { passed: false, detail: 'No response to search query', latencyMs: result.latencyMs };
       }
 
-      const type = result.data?.[0];
+      const type = result.data[0];
       if (type === 'NOTICE' || type === 'CLOSED') {
-        const msg = String(result.data?.[type === 'CLOSED' ? 2 : 1] ?? '');
-        if (msg.toLowerCase().includes('search') || msg.toLowerCase().includes('not supported') || msg.toLowerCase().includes('restricted')) {
-          return { passed: false, detail: `Search not supported: ${msg.slice(0, 80)}`, latencyMs: result.latencyMs };
-        }
-      }
-
-      return {
-        passed: type === 'EOSE' || type === 'EVENT',
-        detail: type === 'EVENT' ? 'Search returned results' : 'Search accepted (EOSE)',
-        latencyMs: result.latencyMs,
-      };
-    },
-  },
-  {
-    nip: 42,
-    name: 'Authentication',
-    method: 'Check if relay sends AUTH challenge on connect',
-    test: async (ws, ctx) => {
-      // The AUTH listener was attached at connection setup, so a challenge
-      // that arrived before this test ran is still captured (not order-dependent)
-      if (ctx?.authSeen.received) {
+        const msg = String(result.data[type === 'CLOSED' ? 2 : 1] ?? '');
         return {
-          passed: true,
-          detail: 'Relay sent AUTH challenge (captured on connect)',
-          latencyMs: 0,
-        };
-      }
-      const result = await waitForMessage(ws, (d) =>
-        d[0] === 'AUTH',
-      2000);
-      const matched = result.matched || (ctx?.authSeen.received ?? false);
-      return {
-        passed: matched,
-        detail: matched ? 'Relay sent AUTH challenge' : 'No AUTH challenge received (may not require auth)',
-        latencyMs: result.latencyMs,
-      };
-    },
-  },
-  {
-    nip: 20,
-    name: 'Command Results',
-    method: 'Send malformed EVENT, expect OK with failure',
-    test: async (ws) => {
-      // CAUTION: deliberately sends an event with an INVALID signature.
-      // A NIP-20-compliant relay MUST respond with OK — and MUST reject it.
-      console.warn('[NIPVerifier] NIP-20 test sends a deliberately invalid (fake-signature) event to the relay.');
-      const fakeEvent = {
-        id: randomHex(64),
-        pubkey: randomHex(64),
-        created_at: Math.floor(Date.now() / 1000),
-        kind: 1,
-        tags: [],
-        content: 'nip-verify-test',
-        sig: randomHex(128),
-      };
-      ws.send(JSON.stringify(['EVENT', fakeEvent]));
-      const result = await waitForMessage(ws, (d) =>
-        d[0] === 'OK' && d[1] === fakeEvent.id,
-      3000);
-      if (result.matched && result.data) {
-        const accepted = result.data[2] as boolean;
-        // Honest result: accepting an event with an invalid signature is a FAILURE
-        if (accepted) {
-          return {
-            passed: false,
-            detail: 'Relay ACCEPTED an event with an invalid signature — signature validation broken or missing',
-            latencyMs: result.latencyMs,
-          };
-        }
-        return {
-          passed: true,
-          detail: `OK: correctly rejected invalid event (${String(result.data[3] ?? 'invalid').slice(0, 60)})`,
+          passed: false,
+          detail: `Search request rejected: ${msg.slice(0, 80) || 'relay returned NOTICE/CLOSED'}`,
           latencyMs: result.latencyMs,
         };
       }
+      if (type === 'EOSE') {
+        return {
+          passed: false,
+          detail: 'EOSE received without a matching result; search support is not proven',
+          latencyMs: result.latencyMs,
+        };
+      }
+
+      const event = result.data[2] as { content?: unknown } | undefined;
+      const content = typeof event?.content === 'string' ? event.content : '';
+      const matched = content.toLowerCase().includes('nostr');
       return {
-        passed: false,
-        detail: 'No OK response to EVENT command',
+        passed: matched,
+        detail: matched
+          ? 'Search returned an event whose content matches the query'
+          : 'Search returned an event that does not match the query',
         latencyMs: result.latencyMs,
       };
     },
@@ -375,141 +314,6 @@ const NIP_TESTS: NIPTest[] = [
       };
     },
   },
-  {
-    nip: 13,
-    name: 'Proof of Work',
-    method: 'Send event with nonce tag, check if relay validates PoW',
-    test: async (ws) => {
-      // CAUTION: deliberately sends an event with an INVALID signature and a
-      // nonce tag claiming unmet difficulty. Accepting it means the relay
-      // validates neither signatures nor PoW.
-      console.warn('[NIPVerifier] NIP-13 test sends a deliberately invalid (fake-signature) PoW event to the relay.');
-      const fakeEvent = {
-        id: randomHex(64),
-        pubkey: randomHex(64),
-        created_at: Math.floor(Date.now() / 1000),
-        kind: 1,
-        tags: [['nonce', '12345', '16']],
-        content: 'nip-verify-pow-test',
-        sig: randomHex(128),
-      };
-      ws.send(JSON.stringify(['EVENT', fakeEvent]));
-      const result = await waitForMessage(ws, (d) =>
-        d[0] === 'OK' && d[1] === fakeEvent.id,
-      3000);
-
-      if (result.matched && result.data) {
-        const accepted = result.data[2] as boolean;
-        const message = String(result.data[3] ?? '');
-        if (!accepted && (message.toLowerCase().includes('pow') || message.toLowerCase().includes('difficulty'))) {
-          return {
-            passed: true,
-            detail: 'Relay validates PoW (rejected low-difficulty event)',
-            latencyMs: result.latencyMs,
-          };
-        }
-        if (accepted) {
-          return {
-            passed: false,
-            detail: 'Relay ACCEPTED a fake-signature PoW test event — does not enforce PoW or signature validation',
-            latencyMs: result.latencyMs,
-          };
-        }
-        return {
-          passed: true,
-          detail: `Relay rejected the test event (${message.slice(0, 60) || 'invalid'})`,
-          latencyMs: result.latencyMs,
-        };
-      }
-
-      return {
-        passed: false,
-        detail: 'No OK response to PoW test event',
-        latencyMs: result.latencyMs,
-      };
-    },
-  },
-  {
-    nip: 86,
-    name: 'Relay Management API',
-    method: 'HTTP POST supportedmethods to relay URL',
-    test: async (ws) => {
-      // This test runs over HTTP, not WebSocket
-      // We'll check if the relay has a management API endpoint
-      const httpUrl = ''; // Not used in WS context
-      const start = Date.now();
-
-      try {
-        // We can't test HTTP from within the WS test framework
-        // Return as untested with a note
-        return {
-          passed: false,
-          detail: 'NIP-86 requires HTTP testing (not available in WebSocket verifier)',
-          latencyMs: Date.now() - start,
-        };
-      } catch {
-        return {
-          passed: false,
-          detail: 'NIP-86 test failed',
-          latencyMs: Date.now() - start,
-        };
-      }
-    },
-  },
-  {
-    nip: 43,
-    name: 'Membership & Access',
-    method: 'Check if relay supports kind:28934 join requests',
-    test: async (ws) => {
-      // CAUTION: deliberately sends a join request with an INVALID signature.
-      // A NIP-43 relay must never accept it.
-      console.warn('[NIPVerifier] NIP-43 test sends a deliberately invalid (fake-signature) join request to the relay.');
-      const fakeEvent = {
-        id: randomHex(64),
-        pubkey: randomHex(64),
-        created_at: Math.floor(Date.now() / 1000),
-        kind: 28934,
-        tags: [['claim', 'test-invite-code'], ['-']],
-        content: '',
-        sig: randomHex(128),
-      };
-      ws.send(JSON.stringify(['EVENT', fakeEvent]));
-      const result = await waitForMessage(ws, (d) =>
-        d[0] === 'OK' && d[1] === fakeEvent.id,
-      3000);
-
-      if (result.matched && result.data) {
-        const accepted = result.data[2] as boolean;
-        const message = String(result.data[3] ?? '');
-        // A relay that understands NIP-43 will respond with specific OK messages
-        if (message.includes('restricted') || message.includes('duplicate') || message.includes('welcome') || message.includes('invite')) {
-          return {
-            passed: true,
-            detail: `NIP-43 supported: ${message.slice(0, 80)}`,
-            latencyMs: result.latencyMs,
-          };
-        }
-        if (accepted) {
-          return {
-            passed: false,
-            detail: 'Relay ACCEPTED a join request with an invalid signature — NIP-43 handling not trusted',
-            latencyMs: result.latencyMs,
-          };
-        }
-        return {
-          passed: false,
-          detail: `Join request rejected without NIP-43-specific reason: ${message.slice(0, 60) || 'no reason'}`,
-          latencyMs: result.latencyMs,
-        };
-      }
-
-      return {
-        passed: false,
-        detail: 'No OK response to join request',
-        latencyMs: result.latencyMs,
-      };
-    },
-  },
 ];
 
 // Map of NIP number → NIP test
@@ -580,24 +384,6 @@ export function useNIPVerifier() {
         };
       });
 
-      // Attach the AUTH listener IMMEDIATELY at connection setup so a NIP-42
-      // challenge that arrives before the AUTH test runs is not missed
-      // (the test itself runs after earlier tests and would otherwise be
-      // order-dependent).
-      const authSeen = { received: false };
-      ws.addEventListener('message', (ev) => {
-        try {
-          const parsed = JSON.parse(ev.data as string);
-          if (Array.isArray(parsed) && parsed[0] === 'AUTH') {
-            authSeen.received = true;
-          }
-        } catch {
-          // not JSON — ignore
-        }
-      });
-
-      const testCtx: NIPTestContext = { authSeen };
-
       // Run each NIP test sequentially
       for (const nip of toTest) {
         const testDef = NIP_TEST_MAP.get(nip)!;
@@ -618,7 +404,7 @@ export function useNIPVerifier() {
         setReport({ ...reportData });
 
         try {
-          const testResult = await testDef.test(ws, testCtx);
+          const testResult = await testDef.test(ws);
           result.status = testResult.passed ? 'verified' : 'failed';
           result.detail = testResult.detail;
           result.latencyMs = testResult.latencyMs;
