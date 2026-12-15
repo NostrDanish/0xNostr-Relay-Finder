@@ -53,6 +53,16 @@ export interface VerificationReport {
   connectionLatencyMs?: number;
 }
 
+/** NIP-50 requires more than a successful EOSE: test returned content. */
+export function searchContentMatches(content: unknown, query: string): boolean {
+  return typeof content === 'string' && content.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+}
+
+/** NIP-67's third EOSE element is an array of hint strings (possibly empty). */
+export function isNIP67HintArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((hint) => typeof hint === 'string');
+}
+
 // ─── NIP Test Definitions ─────────────────────────────────────────────────────
 
 interface NIPTest {
@@ -208,7 +218,7 @@ const NIP_TESTS: NIPTest[] = [
 
       const event = result.data[2] as { content?: unknown } | undefined;
       const content = typeof event?.content === 'string' ? event.content : '';
-      const matched = content.toLowerCase().includes('nostr');
+      const matched = searchContentMatches(content, 'nostr');
       return {
         passed: matched,
         detail: matched
@@ -240,8 +250,8 @@ const NIP_TESTS: NIPTest[] = [
 
       // Check for NIP-67 hints (third element in EOSE array)
       const eoseData = result.data;
-      if (eoseData.length >= 3 && Array.isArray(eoseData[2])) {
-        const hints = eoseData[2] as string[];
+      if (eoseData.length >= 3 && isNIP67HintArray(eoseData[2])) {
+        const hints = eoseData[2];
         return {
           passed: true,
           detail: `EOSE hints: ${hints.join(', ') || 'present'}`,
