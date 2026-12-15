@@ -9,6 +9,7 @@ export interface PublicRelayCapability {
   url: string;
   advertisedNips: number[];
   nip11AdvertisedNips: number[];
+  sip01Advertised: boolean;
   software?: string;
   version?: string;
   network?: string;
@@ -67,6 +68,7 @@ export function buildRelayCapabilityFeed(
     url: relay.url,
     advertisedNips: cleanNips(relay.nips),
     nip11AdvertisedNips: cleanNips(relay.nip11?.supported_nips),
+    sip01Advertised: relay.nip11?.uncaged_index?.sip01 === true,
     software: relay.software,
     version: relay.version,
     network: relay.network,
