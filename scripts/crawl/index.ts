@@ -1,9 +1,8 @@
 /**
  * 0xRelayFinder crawler — the GitHub Actions "auto-tick".
  *
- * Runs on a schedule (see scripts/crawl.github-workflow.yml — move it to
- * .github/workflows/crawl.yml to enable), pulls NIP-66 observations from
- * the ENTIRE monitor network (kind:30166 on the meta-relays), directly
+ * Runs on the scheduled .github/workflows/crawl.yml workflow, pulls NIP-66
+ * observations from the ENTIRE monitor network (kind:30166 on the meta-relays), directly
  * probes relays that monitors have lost sight of, tracks per-relay
  * history, and commits a refreshed snapshot:
  *
@@ -52,6 +51,7 @@ import {
 } from '../../src/lib/snapshot/types';
 import { queryRelays, probeRelay, fetchNip11, trimNip11, mapWithConcurrency, type ProbeResult } from './net';
 import { publishObservations } from './publish';
+import { collectSnapshotRelayUrls } from './state';
 
 /* ------------------------------------------------------------ constants */
 
@@ -286,14 +286,25 @@ async function main(): Promise<void> {
     monitorSet.add(parsed.monitorPubkey);
   }
   const metaErrors = discovery.perRelay.filter((r) => r.error).map((r) => `${r.relay}: ${r.error}`);
+  const completeSourceEvents = new Set(
+    discovery.perRelay.filter((source) => source.complete).flatMap((source) => source.events),
+  );
+  const hasCompleteValidFeed = observations.some(
+    (observation) => observation.rawEvent && completeSourceEvents.has(observation.rawEvent),
+  );
   report.sources.push({
     id: 'nip66-meta-relays',
-    status: discovery.events.length ? 'ok' : 'error',
+    status: hasCompleteValidFeed ? 'ok' : 'error',
     items: observations.length,
     errors: metaErrors,
     durationMs: Date.now() - stepStart,
   });
   console.log(`[nip66] ${observations.length} observations from ${monitorSet.size} monitors covering ${new Set(observations.map((o) => o.relayUrl)).size} relays`);
+
+  // Never replace a good snapshot with an empty or timeout-truncated feed.
+  if (!hasCompleteValidFeed) {
+    throw new Error('No complete NIP-66 relay query returned a valid observation; preserving the last good snapshot.');
+  }
 
   /* ── 2. Monitor announcements (kind:10166) — network health context ──── */
   const annStart = Date.now();
@@ -370,10 +381,7 @@ async function main(): Promise<void> {
   });
 
   /* ── 6. Merge into persistent state ──────────────────────────────────── */
-  const allUrls = new Set<string>([
-    ...consensus.keys(),
-    ...probes.filter((p) => p.online || prevByUrl.has(p.url)).map((p) => p.url),
-  ]);
+  const allUrls = collectSnapshotRelayUrls(prevByUrl.keys(), consensus.keys());
 
   const nextRelays: SnapshotRelayState[] = [];
   const graveyard: GraveyardEntry[] = [...previous.graveyard];
