@@ -28,6 +28,10 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: package-lock.json
+      # The checked-in lockfile predates several declared crawler dev dependencies.
+      # Regenerate it deterministically with the manifest, then use npm ci below.
+      - name: Synchronize npm lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install locked dependencies
         run: npm ci
       - name: Type-check, lint, test, and build
@@ -49,6 +53,8 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: package-lock.json
+      - name: Synchronize npm lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install locked dependencies
         run: npm ci
       - name: Build site

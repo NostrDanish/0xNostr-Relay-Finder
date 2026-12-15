@@ -51,12 +51,13 @@ import {
 } from '../../src/lib/snapshot/types';
 import { queryRelays, probeRelay, fetchNip11, trimNip11, mapWithConcurrency, type ProbeResult } from './net';
 import { publishObservations } from './publish';
-import { collectSnapshotRelayUrls } from './state';
+import { buildRelayCapabilityFeed, collectSnapshotRelayUrls } from './state';
 
 /* ------------------------------------------------------------ constants */
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SNAPSHOT_DIR = path.join(ROOT, 'src/lib/snapshot');
+const PUBLIC_FEED = path.join(ROOT, 'public/relay-capabilities.json');
 const GENERATED_JSON = path.join(SNAPSHOT_DIR, 'generated.json');
 const GENERATED_TS = path.join(SNAPSHOT_DIR, 'generated.ts');
 const STATS_JSON = path.join(SNAPSHOT_DIR, 'stats-history.json');
@@ -527,7 +528,12 @@ async function main(): Promise<void> {
   await writeFile(STATS_JSON, `${JSON.stringify(statsHistory, null, 2)}\n`);
   await writeFile(REPORT_JSON, `${JSON.stringify(report, null, 2)}\n`);
   await writeFile(GENERATED_TS, codegen(bundle, report));
-  console.log(`wrote src/lib/snapshot/{generated.json,generated.ts,stats-history.json,crawl-report.json}`);
+  await mkdir(path.dirname(PUBLIC_FEED), { recursive: true });
+  await writeFile(
+    PUBLIC_FEED,
+    `${JSON.stringify(buildRelayCapabilityFeed(nowS, bundle.relays), null, 2)}\n`,
+  );
+  console.log('wrote snapshot files and public/relay-capabilities.json');
 
   /* ── 9. Publish our own kind:30166 observations (optional) ───────────── */
   if (wantPublish || NSEC) {

@@ -10,6 +10,18 @@ Find, compare, and evaluate Nostr relays by uptime, latency, NIP support, pricin
 
 ---
 
+## Cross-project relay intelligence feed
+
+The crawler publishes a compact, versioned JSON feed at:
+
+`https://raw.githubusercontent.com/NostrDanish/0xNostr-Relay-Finder/main/public/relay-capabilities.json`
+
+The feed is intended for relay-selection clients such as the SIP Dashboard. It exposes relay URLs, NIP-66 monitor counts, NIP-11 document presence, advertised NIPs, last-seen/last-checked timestamps, and sample-based uptime/latency measurements.
+
+**Important semantics:** `advertisedNips` records NIP-66/NIP-11 claims; it is not proof that a NIP works. `uptime30dSampleRatio` is the fraction of recorded crawler observations in the trailing window, not a time-weighted SLA. Consumers must perform their own fresh WebSocket/NIP-11 and protocol-specific probes before treating a relay as suitable.
+
+The feed deliberately omits the Finder's aggregate health/trust score so downstream products can apply their own policies and preserve evidence provenance.
+
 ## Features
 
 ### Crawler Snapshot (GitHub Auto-Tick)

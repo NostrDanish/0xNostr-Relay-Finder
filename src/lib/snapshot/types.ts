@@ -42,6 +42,8 @@ export interface SnapshotNip11 {
   software?: string;
   version?: string;
   supported_nips?: number[];
+  /** Custom SIP-01 relay capability advertisement from NIP-11. */
+  uncaged_index?: { sip01?: boolean };
   limitation?: {
     auth_required?: boolean;
     payment_required?: boolean;

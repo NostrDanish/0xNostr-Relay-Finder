@@ -1,6 +1,6 @@
 import { useSeoMeta } from '@unhead/react';
 
-// FIXME: Update this page (the content is just a fallback if you fail to update the page)
+// Fallback route content for environments that do not mount the main application shell.
 
 const Index = () => {
   useSeoMeta({
