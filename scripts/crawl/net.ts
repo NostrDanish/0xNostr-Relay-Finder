@@ -12,6 +12,8 @@ import type { SnapshotNip11 } from '../../src/lib/snapshot/types';
 export interface QueryResult {
   relay: string;
   events: NostrEventLike[];
+  /** True only when the relay sent EOSE for this subscription. */
+  complete: boolean;
   error?: string;
   durationMs: number;
 }
@@ -29,23 +31,24 @@ export function queryRelay(
   return new Promise((resolve) => {
     const events: NostrEventLike[] = [];
     let done = false;
+    let complete = false;
     const finish = (error?: string) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       try { ws.close(); } catch { /* noop */ }
-      resolve({ relay: relayUrl, events, error, durationMs: Date.now() - start });
+      resolve({ relay: relayUrl, events, complete, error, durationMs: Date.now() - start });
     };
 
     let ws: WebSocket;
     try {
       ws = new WebSocket(relayUrl, { handshakeTimeout: Math.min(timeoutMs, 10_000) });
     } catch (err) {
-      resolve({ relay: relayUrl, events, error: String(err), durationMs: Date.now() - start });
+      resolve({ relay: relayUrl, events, complete: false, error: String(err), durationMs: Date.now() - start });
       return;
     }
 
-    const timer = setTimeout(() => finish(events.length ? undefined : 'timeout'), timeoutMs);
+    const timer = setTimeout(() => finish('timeout before EOSE'), timeoutMs);
     const subId = `crawl-${Math.random().toString(36).slice(2, 10)}`;
 
     ws.on('open', () => {
@@ -62,6 +65,7 @@ export function queryRelay(
       if (msg[0] === 'EVENT' && msg[1] === subId && msg[2] && typeof msg[2] === 'object') {
         events.push(msg[2] as NostrEventLike);
       } else if (msg[0] === 'EOSE' && msg[1] === subId) {
+        complete = true;
         finish();
       } else if (msg[0] === 'CLOSED' && msg[1] === subId) {
         finish(`closed: ${msg[2] ?? 'unknown'}`);
@@ -70,7 +74,9 @@ export function queryRelay(
       }
     });
     ws.on('error', (err) => finish(err.message));
-    ws.on('close', () => finish(events.length ? undefined : 'connection closed'));
+    ws.on('close', () => {
+      if (!done) finish('connection closed before EOSE');
+    });
   });
 }
 
