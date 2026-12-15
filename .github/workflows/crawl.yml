@@ -50,7 +50,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/lib/snapshot/generated.json src/lib/snapshot/generated.ts src/lib/snapshot/stats-history.json src/lib/snapshot/crawl-report.json public/relay-capabilities.json
+          git add package-lock.json src/lib/snapshot/generated.json src/lib/snapshot/generated.ts src/lib/snapshot/stats-history.json src/lib/snapshot/crawl-report.json public/relay-capabilities.json
           if git diff --staged --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "snapshot unchanged — nothing to commit"
