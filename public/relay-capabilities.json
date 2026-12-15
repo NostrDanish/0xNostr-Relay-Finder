@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": 0,
+  "source": "0xNostr-Relay-Finder",
+  "semantics": {
+    "advertisedNips": "NIP-66 and NIP-11 advertisements only; not a functional conformance result.",
+    "uptime30dSampleRatio": "Fraction of recorded online/offline observations in the trailing 30-day window; not a time-weighted SLA.",
+    "liveness": "lastSeenAt and monitor count are observational evidence; consuming clients should perform their own live probes."
+  },
+  "relayCount": 0,
+  "relays": []
+}
