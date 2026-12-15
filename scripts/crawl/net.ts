@@ -31,6 +31,7 @@ export function queryRelay(
   return new Promise((resolve) => {
     const events: NostrEventLike[] = [];
     let done = false;
+    let complete = false;
     const finish = (error?: string) => {
       if (done) return;
       done = true;
