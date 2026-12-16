@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "t": 1797388274,
+    "total": 1663,
+    "online": 1663,
+    "medianRtt": 679,
+    "monitors": 21,
+    "newRelays": 1670
+  }
+]
