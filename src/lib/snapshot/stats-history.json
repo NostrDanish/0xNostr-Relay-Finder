@@ -190,5 +190,13 @@
     "medianRtt": 668,
     "monitors": 24,
     "newRelays": 6
+  },
+  {
+    "t": 1798021811,
+    "total": 2008,
+    "online": 1778,
+    "medianRtt": 683,
+    "monitors": 25,
+    "newRelays": 8
   }
 ]
