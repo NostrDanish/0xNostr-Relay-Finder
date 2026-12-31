@@ -1,43 +1,43 @@
 {
-  "ranAt": 1798674546,
-  "durationMs": 45932,
+  "ranAt": 1798700110,
+  "durationMs": 54941,
   "sources": [
     {
       "id": "nip66-meta-relays",
       "status": "ok",
-      "items": 10033,
+      "items": 10051,
       "errors": [],
-      "durationMs": 1903
+      "durationMs": 1751
     },
     {
       "id": "monitor-announcements",
       "status": "ok",
       "items": 50,
       "errors": [],
-      "durationMs": 817
+      "durationMs": 739
     },
     {
       "id": "direct-probes",
       "status": "ok",
-      "items": 62,
+      "items": 54,
       "errors": [],
-      "durationMs": 42994
+      "durationMs": 52254
     },
     {
       "id": "nip11-backfill",
       "status": "ok",
       "items": 0,
       "errors": [],
-      "durationMs": 1
+      "durationMs": 0
     }
   ],
   "totals": {
-    "relaysActive": 2123,
-    "relaysOnline": 1798,
+    "relaysActive": 2125,
+    "relaysOnline": 1815,
     "relaysNew": 3,
-    "relaysGraveyard": 18,
+    "relaysGraveyard": 21,
     "monitorsSeen": 22,
-    "probedDirectly": 387,
+    "probedDirectly": 364,
     "nip11Fetched": 0,
     "published": 0
   }
